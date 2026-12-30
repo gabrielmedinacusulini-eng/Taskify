@@ -221,13 +221,18 @@ async function passwordStart(u, b) {
   return { note: await sendCode(u.email, u.name, "password", { salt, hash: hashPw(password, salt) }) };
 }
 
-function passwordConfirm(u, b) {
+function passwordConfirm(u, b, token) {
   const d = checkCode("password", u.email, b.code);
-  run("UPDATE users SET salt = ?, hash = ? WHERE id = ?", d.salt, d.hash, u.id);
+  tx(() => {
+    run("UPDATE users SET salt = ?, hash = ? WHERE id = ?", d.salt, d.hash, u.id);
+    run("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", u.id, sha(token)); // derruba os outros aparelhos
+  });
   return { ok: true };
 }
 
 function profile(u, b) {
+  // sem e-mail o código nunca chegaria e a pessoa ficaria trancada para fora
+  if (b.twoFA && !mailReady() && !DEMO) throw bad("O envio de e-mail não está configurado no servidor. Não dá para ativar as duas etapas.", 503);
   if (b.name !== undefined) {
     const n = str(b.name, 40);
     if (n.length < 2) throw bad("Digite um nome.");
@@ -367,7 +372,7 @@ async function route(req, path, body) {
   if (is("POST", "logout")) { run("DELETE FROM sessions WHERE token_hash = ?", sha(token)); return { ok: true }; }
   if (is("PATCH", "profile")) return profile(u, body);
   if (is("POST", "password", "start")) return passwordStart(u, body);
-  if (is("POST", "password", "confirm")) return passwordConfirm(u, body);
+  if (is("POST", "password", "confirm")) return passwordConfirm(u, body, token);
   if (is("POST", "friends", "request")) return friendRequest(u, body);
   if (is("POST", "friends", "accept")) return friendAccept(u, body);
   if (is("POST", "friends", "decline")) return friendDecline(u, body);
@@ -382,7 +387,10 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
 const readBody = req => new Promise((resolve, reject) => {
   let size = 0; const chunks = [];
   req.on("data", c => { size += c.length; if (size > 1e6) { reject(bad("Pedido grande demais.", 413)); req.destroy(); } else chunks.push(c); });
-  req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}); } catch { resolve({}); } });
+  req.on("end", () => {
+    try { const d = JSON.parse(Buffer.concat(chunks).toString()); resolve(d && typeof d === "object" ? d : {}); }
+    catch { resolve({}); }
+  });
   req.on("error", reject);
 });
 
@@ -406,7 +414,9 @@ const FILES = {
   "/icon.png": ["icon.png", "image/png"], "/favicon.ico": ["icon.png", "image/png"]
 };
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, "http://localhost");
+  let url;
+  try { url = new URL(req.url, "http://localhost"); }
+  catch { res.writeHead(400, { "content-type": "text/plain; charset=utf-8" }); return res.end("Endereço inválido."); }
   if (url.pathname.startsWith("/api/") || url.pathname === "/api") return handleApi(req, res, url);
   const f = FILES[url.pathname];
   if (!f) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); return res.end("Página não encontrada."); }
@@ -425,7 +435,8 @@ const cleanup = () => {
 };
 cleanup();
 setInterval(cleanup, 36e5).unref();
-process.on("SIGINT", () => { server.close(); db.close(); process.exit(0); });
+// SIGHUP = janela fechada no X (Windows). Fechar o banco grava tudo no data.db.
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { server.close(); db.close(); process.exit(0); });
 
 /* ---------- teste de e-mail:  npm run testar-email -- seu@email.com ---------- */
 const ti = process.argv.indexOf("--test-email");

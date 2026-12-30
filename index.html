@@ -802,11 +802,23 @@ document.addEventListener('mousedown', e => {
   if (e.target === ov && !ov.classList.contains('gate')) hide();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePop(); closeQuick(); closeMenu(); if (!ov.classList.contains('gate')) hide(); } });
+// o teclado do celular rola/encolhe a tela: não fechar o formulário enquanto a pessoa digita
+const typing = () => quick && document.activeElement && document.activeElement.tagName === 'INPUT' && quick.el.contains(document.activeElement);
 window.addEventListener('scroll', e => {
   if ((pop && pop.el.contains(e.target)) || (quick && quick.el.contains(e.target))) return;
-  closePop(); closeQuick();
+  closePop();
+  if (!typing()) closeQuick();
 }, true);
-window.addEventListener('resize', () => { closePop(); closeQuick(); });
+let lastWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+  const sameWidth = window.innerWidth === lastWidth; lastWidth = window.innerWidth;
+  if (sameWidth && typing()) { // teclado abriu: sobe o formulário para caber na tela
+    const q = quick.el;
+    q.style.top = Math.max(8, Math.min(parseFloat(q.style.top), window.innerHeight - q.offsetHeight - 8)) + 'px';
+    return;
+  }
+  closePop(); closeQuick();
+});
 
 /* ---------- janelas de conta ---------- */
 const EYE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8Z"/><circle cx="8" cy="8" r="2"/></svg>';
@@ -896,7 +908,9 @@ function forgotScreen() {
 }
 
 function newPassScreen(email, code) {
-  show(`<h2>Nova senha</h2><form id="nf">${f('NOVA SENHA', 'n-pw', 'password', 'required autocomplete=new-password')}${f('REPITA A NOVA SENHA', 'n-pw2', 'password', 'required autocomplete=new-password')}${MSG}<button class="ab">SALVAR NOVA SENHA</button></form>`, true);
+  show(`<h2>Nova senha</h2><form id="nf">${f('NOVA SENHA', 'n-pw', 'password', 'required autocomplete=new-password')}${f('REPITA A NOVA SENHA', 'n-pw2', 'password', 'required autocomplete=new-password')}${MSG}<button class="ab">SALVAR NOVA SENHA</button></form>
+  <div class="afoot"><span></span><button type="button" id="n-bk">Voltar e pedir outro código</button></div>`, true);
+  $('#n-bk', box).onclick = forgotScreen;
   $('#nf', box).onsubmit = e => {
     e.preventDefault();
     const a = val('n-pw'), b2 = val('n-pw2');
@@ -1017,7 +1031,7 @@ async function start() {
 
 (async () => {
   if (!localStorage.getItem(TOKEN_KEY)) return gate();
-  try { S = await api('me'); } catch { return gate(); }
+  try { S = await api('me'); } catch (e) { gate(); say(e.message); return; }
   start();
 })();
 })();

@@ -1,0 +1,6 @@
+# senhas e dados das pessoas: nunca enviar ao GitHub
+.env
+*.db
+*.db-wal
+*.db-shm
+node_modules/
