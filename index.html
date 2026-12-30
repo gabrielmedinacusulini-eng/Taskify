@@ -309,7 +309,8 @@ button.brand{background:none;border:0;padding:0;color:inherit;cursor:pointer;tex
 <script>
 (() => {
 const TOKEN_KEY = 'receipt-token', ACTIVE_KEY = 'receipt-active';
-const API_BASE = (window.desktop && window.desktop.apiBase) || '';
+const IS_FILE = location.protocol === 'file:' && !window.desktop; // aberto com dois cliques no index.html
+const API_BASE = (window.desktop && window.desktop.apiBase) || (IS_FILE ? 'http://localhost:3000' : '');
 const $ = (s, r = document) => r.querySelector(s);
 const pad = n => String(n).padStart(2, '0');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -321,7 +322,7 @@ async function api(path, method = 'GET', body) {
   if (token) headers.Authorization = 'Bearer ' + token;
   let r;
   try { r = await fetch(API_BASE + '/api/' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
-  catch { throw new Error('Sem conexão. Tente de novo.'); }
+  catch { throw new Error(IS_FILE ? 'O servidor do Taskify está desligado. Abra o arquivo "Iniciar Taskify.bat" e use o site que ele abrir.' : 'Sem conexão. Tente de novo.'); }
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && token) { localStorage.removeItem(TOKEN_KEY); location.reload(); }
   if (!r.ok) throw new Error(d.error || 'O servidor não respondeu direito (erro ' + r.status + ').');
